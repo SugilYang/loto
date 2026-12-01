@@ -260,6 +260,8 @@
         </div>
         <div class="info" style="margin-top:6px">시험 출력 후 라벨이 아래로 밀리면 상하에 음수(−), 오른쪽으로 밀리면 좌우에 음수(−)를 넣으세요. 값은 이 기기에 저장됩니다.</div>
         <button class="btn gold full" onclick="printLabels()" style="margin-top:12px">🖨 선택 인원 라벨 인쇄 <span id="lb-cnt"></span></button>
+        <button class="btn gray full" onclick="markSelected()" style="margin-top:8px">✔ 선택 인원 출력완료로 표시 (인쇄 안 함)</button>
+        <div class="info" style="margin-top:6px">이미 뽑았는데 「미출력」으로 남은 사람은 체크 후 이 버튼을 누르세요.</div>
       </div>
     </div>
 
@@ -641,12 +643,20 @@ async function loadLabels(){
   });
   $('lb-list').innerHTML=h+'</table>'; lbCount();
 }
+let LB_PRINT_ROWS=[];
+function markSelected(){
+  const rows=lbSelected(); if(!rows.length){ alert('표시할 인원을 체크하세요.'); return; }
+  if(!confirm(rows.length+'명을 「출력완료」로 표시할까요?\n(라벨은 인쇄하지 않습니다)')) return;
+  markPrinted(rows);
+}
+/* 인쇄창 상단 「출력 완료로 기록」 버튼에서 호출 */
+window.lbMarkFromPopup=function(){ if(LB_PRINT_ROWS.length) markPrinted(LB_PRINT_ROWS); };
 async function markPrinted(rows){
-  if(!confirm(rows.length+'명 라벨이 정상적으로 인쇄됐나요?\n[확인]을 누르면 「출력 완료」로 표시되어 다음부터 미출력 명단에서 빠집니다.')) return;
   loading(true,'출력 완료 표시 중...');
   const res=await api({action:'admMarkPrinted',items:rows.map(r=>({id:r.id,issue:r.issue}))}).catch(()=>({ok:false,msg:'서버 오류'}));
   loading(false);
   if(!res.ok){ alert(res.msg||'표시 실패 (GAS 11차 필요)'); return; }
+  alert(res.marked+'명을 출력완료로 표시했습니다.');
   loadLabels();
 }
 function lbCheckUnprinted(){ document.querySelectorAll('.lb-ck').forEach(c=>c.checked=!LB_ROWS[+c.dataset.i].printed); lbCount(); }
@@ -689,15 +699,24 @@ function printLabels(){
   .issue{position:absolute;top:46.4mm;left:0;right:0;text-align:center;font-size:3.3mm;font-weight:800}
   .issue b{font-weight:900}
   .logo{position:absolute;bottom:3.6mm;left:0;right:0;text-align:center}
-  .logo img{height:6mm;width:auto}`;
+  .logo img{height:6mm;width:auto}
+  .tb{position:fixed;top:0;left:0;right:0;z-index:9;background:#004D45;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+  .tb .m{flex:1}
+  .tb button{border:0;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit}
+  .tb .p{background:#fff;color:#004D45}.tb .d{background:#F2A33A;color:#fff}
+  .tb .done{background:#E6F2F0;color:#004D45}
+  @media screen{body{padding-top:60px;background:#e9eeee}.sheet{margin:0 auto 12px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.15)}}
+  @media print{.tb{display:none!important}body{padding:0}}`;
   const w=window.open('','_blank');
   if(!w){ alert('팝업이 차단되었습니다. 이 사이트의 팝업을 허용해 주세요.'); return; }
-  w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>필증 라벨 '+rows.length+'명</title><style>'+css+'</style></head><body>'+sheets+'</body></html>');
+  LB_PRINT_ROWS=rows;
+  const tb='<div class="tb"><div class="m">필증 라벨 '+rows.length+'명 · '+Math.ceil(rows.length/12)+'장<br><small style="font-weight:500;opacity:.8">인쇄 설정: 배율 100% · 여백 없음</small></div>'+
+    '<button class="p" onclick="window.print()">🖨 인쇄</button>'+
+    '<button class="d" id="mk" onclick="mark()">✔ 인쇄 완료 — 출력완료로 기록</button></div>';
+  const js='<scr'+'ipt>function mark(){try{window.opener.lbMarkFromPopup();var b=document.getElementById("mk");b.textContent="기록했습니다 ✓";b.className="done";b.disabled=true;}catch(e){alert("관리자 창이 닫혀 기록하지 못했습니다. 관리자 화면에서 「출력완료로 표시」를 눌러 주세요.");}}'+
+    'window.addEventListener("load",function(){setTimeout(function(){window.print();},500);});</scr'+'ipt>';
+  w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>필증 라벨 '+rows.length+'명</title><style>'+css+'</style></head><body>'+tb+sheets+js+'</body></html>');
   w.document.close();
-  w.onload=()=>{ setTimeout(()=>{
-    w.focus(); w.print();
-    setTimeout(()=>markPrinted(rows),400);
-  },300); };
 }
 </script>
 </body>
