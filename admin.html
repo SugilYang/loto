@@ -399,6 +399,7 @@ async function refreshList(){
               ?'<button class="btn sm" onclick="schedStatus(\''+esc(s.id)+'\',\'접수중\')">재개</button>'+
                '<button class="btn sm gray" onclick="schedStatus(\''+esc(s.id)+'\',\'완료\')">완료</button>'
               :''))+
+          (s.status!=='완료'?'<button class="btn sm red" title="일정 삭제" onclick="delSchedule(\''+esc(s.id)+'\',\''+esc(s.date)+'\','+s.count+')">🗑</button>':'')+
         '</div><div class="applist" id="ap-'+esc(s.date)+'" style="display:none"></div>';
       });
     }
@@ -415,6 +416,15 @@ async function addSchedule(){
   loading(false);
   if(!res.ok){ alert(res.msg); return; }
   $('sc-date').value='';
+  refreshList();
+}
+async function delSchedule(id,date,count){
+  if(!confirm(date+' 정기 일정을 삭제할까요?'+(count>0?'\n신청자 '+count+'명의 접수도 함께 취소됩니다.':'')+'\n(안내 메일은 발송되지 않습니다)')) return;
+  loading(true,'삭제 중...');
+  const res=await api({action:'admDeleteSchedule',id:id}).catch(()=>({ok:false,msg:'서버 오류'}));
+  loading(false);
+  if(!res.ok){ alert(res.msg||'삭제 실패 (GAS 12차 필요)'); return; }
+  alert(date+' 일정을 삭제했습니다.'+(res.removed?' (접수 '+res.removed+'건 함께 삭제)':''));
   refreshList();
 }
 async function schedStatus(id,status){
