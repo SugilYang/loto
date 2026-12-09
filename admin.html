@@ -136,15 +136,19 @@
     font-size:24px; text-decoration:none; border:2px solid rgba(255,255,255,.25);
   }
   #homeBtn:active{ transform:scale(.94); }
+  .backlink{position:absolute;top:14px;right:16px;font-size:12.5px;font-weight:800;color:#fff;text-decoration:none;
+    background:rgba(255,255,255,.16);padding:6px 11px;border-radius:14px;white-space:nowrap}
+  @media print{ .backlink{display:none !important} }
 </style>
 </head>
 <body>
 
-<a id="homeBtn" href="https://sugilyang.github.io/loto/" title="안전수칙준수인증 홈">🏠</a>
+<a id="homeBtn" href="./?skip=1" onclick="return goApp()" title="안전수칙준수인증 홈">🏠</a>
 
 <div class="wrap">
 
-  <div class="head">
+  <div class="head" style="position:relative">
+    <a href="./?skip=1" onclick="return goApp()" class="backlink">← 앱으로</a>
     <div class="co">주식회사 이티에스</div>
     <h1>안전수칙준수인증 — 관리자</h1>
   </div>
@@ -301,6 +305,8 @@
 </div>
 
 <script>
+/* 앱(인증 홈)으로 돌아가기 — 스플래시 없이 바로 홈 화면 */
+function goApp(){ location.href='./?skip=1'; return false; }
 /* ▼▼▼ GAS 웹앱 배포 URL 입력 (유저 페이지와 동일 URL) ▼▼▼ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbz5yLwcr9mdPhqKmPLae1oI7peAK9ZDeI5BWIqFkQG3GPcm73qCKr_kRhSkjYJWHd_LkA/exec';
 

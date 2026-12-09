@@ -407,6 +407,8 @@
 (function(){
   var intro=document.getElementById('intro');
   var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /* 관리자 화면에서 돌아올 때(?skip=1)는 스플래시 생략 */
+  if(/[?&]skip=1/.test(location.search)){ intro.classList.add('done','gone'); history.replaceState(null,'',location.pathname); return; }
   var WAIT=reduce?200:2600;
   setTimeout(function(){
     intro.classList.add('done');
