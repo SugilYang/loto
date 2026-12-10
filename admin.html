@@ -362,6 +362,7 @@ async function loadDates(){
   }).join('');
   if(keep && res.dates.some(d=>d.date===keep)) sel.value=keep;
   else if(res.dates.some(d=>d.date===today)){ sel.value=today; }
+  if(sel.value) loadRoster();   // 날짜가 자동 선택된 경우에도 명단을 바로 불러온다
 }
 function fmtPhone(v){
   const d=String(v||'').replace(/\D/g,'').slice(0,11);
