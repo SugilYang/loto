@@ -95,6 +95,12 @@
   td.fail{color:#b3261e}
   .applist{margin:-4px 0 8px 10px;padding-left:10px;border-left:3px solid #d7e0e6}
   .row.sub2{padding:7px 0}
+  .row .grow{word-break:keep-all}
+  .btn.line{background:#fff;color:#b3261e;border:1.5px solid #e6b4ae;box-shadow:none}
+  .sig-prog{font-size:12px;font-weight:900;color:#00695E;background:#E6F7F4;border-radius:20px;padding:4px 12px;display:inline-block;margin-bottom:8px}
+  .sig-name{font-size:22px;font-weight:900;color:#0d2320;line-height:1.25;word-break:keep-all}
+  .sig-next{font-size:12.5px;color:#8a9aa5;font-weight:700;margin-top:8px;text-align:center;word-break:keep-all}
+  #sg-save-state{font-size:12.5px;font-weight:800;color:#8a9aa5;margin:-4px 0 8px;word-break:keep-all}
   #edit-modal select,#edit-modal input,#sg-date{width:100%;padding:10px;border:1.5px solid #d7e0e6;border-radius:10px;font-size:15px;margin-bottom:8px;font-family:inherit}
   table.lbt td,table.lbt th{white-space:nowrap;padding:6px 4px;font-size:12px}
   table.lbt td.l{max-width:110px;overflow:hidden;text-overflow:ellipsis}
@@ -209,11 +215,13 @@
         </div>
         <div class="info" style="margin-top:10px">
           교육 종료 후 이 화면을 참석자에게 돌리며 서명을 받으세요.<br>
+          첫 사람의 「✍️ 서명」을 누르면 저장할 때마다 다음 사람으로 자동으로 넘어갑니다.<br>
           <b>서명한 인원만 교육이수로 자동 등록</b>되며, 서명하지 않은 신청자(불참)는 이수 처리되지 않습니다.
         </div>
       </div>
       <div class="box" id="sg-roster-box" style="display:none">
         <h2 id="sg-roster-title">명단</h2>
+        <div id="sg-save-state"></div>
         <div id="sg-roster"></div>
         <button class="btn gold full" onclick="bulkEdu()" style="margin-top:12px">📋 종이 서명 받음 — 전원 이수 처리</button>
         <div class="info" style="margin-top:6px">현장에서 종이 서명지를 받은 경우 사용합니다. 명단 전원이 교육이수로 등록되어 바로 시험을 볼 수 있습니다. 이미 서명·이수된 인원은 건너뜁니다.</div>
@@ -294,13 +302,19 @@
 <div class="modal" id="sig-modal">
   <div class="modal-in">
     <h3>교육 이수 서명</h3>
+    <div class="sig-prog" id="sig-prog"></div>
+    <div class="sig-name" id="sig-name"></div>
     <div class="who" id="sig-who"></div>
     <canvas id="sig-canvas"></canvas>
     <div class="modal-btns">
       <button class="btn gray" onclick="sigClear()">다시 쓰기</button>
-      <button class="btn red" onclick="sigClose()">취소</button>
-      <button class="btn" onclick="sigSave()">저장</button>
+      <button class="btn gray" onclick="sigSkip()">건너뛰기</button>
     </div>
+    <div class="modal-btns">
+      <button class="btn red" style="flex:.6" onclick="sigClose()">닫기</button>
+      <button class="btn" style="flex:1.4" onclick="sigSave()">저장 → 다음 사람</button>
+    </div>
+    <div class="sig-next" id="sig-next"></div>
   </div>
 </div>
 
@@ -522,28 +536,62 @@ async function loadRoster(){
   const res=await api({action:'admRoster',date:d}).catch(()=>({ok:false,msg:'서버 오류'}));
   loading(false);
   if(!res.ok){ alert(res.msg); return; }
-  const box=$('sg-roster-box'), list=$('sg-roster');
-  box.style.display='block';
-  $('sg-roster-title').textContent=d+' 교육 인원 ('+res.roster.length+'명)';
-  if(res.roster.length===0){ list.innerHTML='<div class="empty">해당 날짜에 확정된 교육 인원이 없습니다.</div>'; return; }
-  list.innerHTML=''; APPL[d]=res.roster;
-  res.roster.forEach(p=>{
-    list.innerHTML+=
-    '<div class="row"><div class="grow">'+esc(p.name)+
+  const old=APPL[d]||[];   // 저장 중·저장 실패 표시는 다시 불러와도 유지
+  APPL[d]=res.roster.map(n=>{ const o=old.find(x=>x.memberId===n.memberId); return (o&&(o.saving||o.failed))?Object.assign(o,n):n; });
+  $('sg-roster-box').style.display='block';
+  renderRoster();
+}
+/* 명단을 서버에 다시 묻지 않고 화면만 다시 그린다 */
+function renderRoster(){
+  const d=ROSTER_DATE, ros=APPL[d]||[], list=$('sg-roster');
+  const done=ros.filter(p=>p.signed).length;
+  $('sg-roster-title').textContent=d+' 교육 인원 ('+ros.length+'명 · 서명 '+done+'명)';
+  const sv=ros.filter(p=>p.saving).length, fl=ros.filter(p=>p.failed).length;
+  $('sg-save-state').innerHTML=(sv?'서명 저장 중 '+sv+'명… ':'')+(fl?'<span style="color:#b3261e">저장 실패 '+fl+'명 — 다시 서명해 주세요</span>':'');
+  if(ros.length===0){ list.innerHTML='<div class="empty">해당 날짜에 확정된 교육 인원이 없습니다.</div>'; return; }
+  list.innerHTML=ros.map(p=>{
+    const id="'"+esc(p.memberId)+"'";
+    let act;
+    if(p.signed) act='<span class="chip g">이수 완료</span>';
+    else if(p.saving) act='<span class="chip b">저장 중</span>';
+    else act=(p.failed?'<span class="chip r">저장 실패</span>':'')+
+      '<button class="btn sm line" onclick="delNoShow('+id+')">불참</button>'+
+      '<button class="btn sm" onclick="sigOpen('+id+',true)">✍️ 서명</button>';
+    return '<div class="row"><div class="grow">'+esc(p.name)+
       ' <span class="sub">'+esc(p.dept)+' · '+esc(p.type)+' · 폰 '+esc(String(p.phone||'').slice(-4))+'</span></div>'+
-      '<button class="btn sm gray" onclick="editOpen(\''+esc(d)+'\',\''+esc(p.memberId)+'\')">✏️</button>'+
-      (p.signed
-        ?'<span class="chip g">이수 완료</span>'
-        :'<button class="btn sm" onclick="sigOpen(\''+esc(p.memberId)+'\',\''+esc(p.name)+'\',\''+esc(p.dept)+'\')">✍️ 서명</button>')+
-    '</div>';
-  });
+      '<button class="btn sm gray" onclick="editOpen(\''+esc(d)+'\','+id+')">✏️</button>'+act+'</div>';
+  }).join('');
+}
+/* 불참자: 이 날짜 교육 신청만 삭제 (인원 정보는 유지) */
+async function delNoShow(memberId){
+  const p=(APPL[ROSTER_DATE]||[]).find(x=>x.memberId===memberId); if(!p) return;
+  if(!confirm(p.name+' ('+p.dept+')\n'+ROSTER_DATE+' 교육 신청을 삭제할까요?\n\n교육에 참석하지 않은 경우에만 사용하세요.\n인원 정보는 남아 있어 다음 교육에 다시 신청할 수 있습니다.')) return;
+  loading(true,'신청 삭제 중...');
+  const res=await api({action:'admCancelApply',memberId:memberId,date:ROSTER_DATE}).catch(()=>({ok:false,msg:'서버 오류'}));
+  loading(false);
+  if(!res.ok){ alert(String(res.msg||'').indexOf('알 수 없는')>=0?'GAS 14차를 배포한 뒤 사용할 수 있습니다.':(res.msg||'삭제 실패')); return; }
+  APPL[ROSTER_DATE]=(APPL[ROSTER_DATE]||[]).filter(x=>x.memberId!==memberId);
+  renderRoster();
 }
 
 /* 서명 캔버스 */
-let SIG={ctx:null,drawn:false,memberId:''};
-function sigOpen(memberId,name,dept){
+let SIG={ctx:null,drawn:false,memberId:'',skip:{}};
+let SAVE_Q=Promise.resolve();   // 서명 저장은 한 건씩 차례로 (뒤에서 진행)
+/* 아직 서명하지 않은 사람 (이번 차례에 건너뛴 사람 제외) */
+function sigWaiting(){ return (APPL[ROSTER_DATE]||[]).filter(p=>!p.signed&&!p.saving&&!SIG.skip[p.memberId]); }
+function sigNextOf(memberId){
+  const ros=APPL[ROSTER_DATE]||[], i=ros.findIndex(p=>p.memberId===memberId);
+  return ros.slice(i+1).find(p=>!p.signed&&!p.saving&&!SIG.skip[p.memberId])||null;
+}
+function sigOpen(memberId,fresh){
+  const ros=APPL[ROSTER_DATE]||[], p=ros.find(x=>x.memberId===memberId); if(!p) return;
+  if(fresh) SIG.skip={};                      // 명단에서 직접 누르면 건너뛴 기록 초기화
   SIG.memberId=memberId; SIG.drawn=false;
-  $('sig-who').textContent=name+' ('+dept+') — '+ROSTER_DATE+' LOTO 교육';
+  const done=ros.filter(x=>x.signed||x.saving).length, nx=sigNextOf(memberId);
+  $('sig-prog').textContent='서명 '+(done+1)+' / '+ros.length+'명';
+  $('sig-name').textContent=p.name;
+  $('sig-who').textContent=p.dept+' · '+ROSTER_DATE+' LOTO 교육';
+  $('sig-next').textContent=nx?'다음 사람: '+nx.name+' ('+nx.dept+')':'명단의 마지막 사람입니다';
   $('sig-modal').classList.add('on');
   const cv=$('sig-canvas');
   cv.width=cv.offsetWidth*2; cv.height=cv.offsetHeight*2;   // 레티나 대응
@@ -553,6 +601,15 @@ function sigOpen(memberId,name,dept){
   SIG.ctx=ctx;
   ctx.clearRect(0,0,cv.width,cv.height);
 }
+/* 다음 미서명자로 이동. 없으면 창을 닫고 결과 안내 */
+function sigGoNext(fromId){
+  const nx=sigNextOf(fromId);
+  if(nx){ sigOpen(nx.memberId,false); return; }
+  sigClose();
+  const left=(APPL[ROSTER_DATE]||[]).filter(p=>!p.signed&&!p.saving).length;
+  alert(left?'명단 끝까지 진행했습니다.\n서명하지 않은 인원이 '+left+'명 남아 있습니다.':'명단 전원의 서명을 받았습니다.');
+}
+function sigSkip(){ SIG.skip[SIG.memberId]=1; sigGoNext(SIG.memberId); }
 function sigPos(e){
   const cv=$('sig-canvas'), r=cv.getBoundingClientRect();
   const t=e.touches?e.touches[0]:e;
@@ -574,7 +631,7 @@ function sigClear(){
   const cv=$('sig-canvas');
   SIG.ctx.clearRect(0,0,cv.width,cv.height); SIG.drawn=false;
 }
-function sigClose(){ $('sig-modal').classList.remove('on'); }
+function sigClose(){ $('sig-modal').classList.remove('on'); renderRoster(); }
 async function bulkEdu(){
   if(!ROSTER_DATE) return;
   if(!confirm(ROSTER_DATE+' 교육 명단 전원을 교육이수로 등록할까요?\n(종이 서명지를 보관하는 경우에만 사용)')) return;
@@ -585,7 +642,7 @@ async function bulkEdu(){
   alert('이수 등록 '+res.added+'명 (명단 '+res.total+'명)\n이제 각자 로그인하여 시험을 볼 수 있습니다.');
   loadRoster();
 }
-async function sigSave(){
+function sigSave(){
   if(!SIG.drawn){ alert('서명을 입력하세요.'); return; }
   // 저장 용량 절감: 축소 캔버스로 재추출
   const src=$('sig-canvas');
@@ -593,13 +650,25 @@ async function sigSave(){
   small.width=360; small.height=Math.round(360*src.height/src.width);
   small.getContext('2d').drawImage(src,0,0,small.width,small.height);
   const img=small.toDataURL('image/png');
-  loading(true,'서명 저장 중...');
-  const res=await api({action:'admSign',memberId:SIG.memberId,date:ROSTER_DATE,image:img}).catch(()=>({ok:false,msg:'서버 오류'}));
-  loading(false);
-  if(!res.ok){ alert(res.msg); return; }
-  sigClose();
-  loadRoster();  // 서명 완료 반영
+  const date=ROSTER_DATE, id=SIG.memberId;
+  const p=(APPL[date]||[]).find(x=>x.memberId===id); if(!p) return;
+  p.saving=true; p.failed=false;
+  // 서버 저장은 기다리지 않고 바로 다음 사람으로 넘어간다
+  SAVE_Q=SAVE_Q.then(async()=>{
+    const res=await api({action:'admSign',memberId:id,date:date,image:img}).catch(()=>({ok:false,msg:'서버 오류'}));
+    p.saving=false;
+    if(res.ok || String(res.msg||'').indexOf('이미 서명')>=0) p.signed=true; else p.failed=true;
+    if(ROSTER_DATE===date){
+      if(!$('sig-modal').classList.contains('on')){
+        renderRoster();
+        if(p.failed) alert('서명 저장에 실패한 인원이 있습니다.\n명단에서 「저장 실패」 표시된 사람은 다시 서명해 주세요.');
+      }
+    }
+  });
+  sigGoNext(id);
 }
+/* 저장이 끝나기 전에 화면을 닫으면 경고 */
+window.addEventListener('beforeunload',e=>{ if(Object.values(APPL).some(r=>r.some(p=>p.saving))){ e.preventDefault(); e.returnValue=''; } });
 
 /* ── 탭3: 리포트 ── */
 async function loadReport(){
